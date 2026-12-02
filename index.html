@@ -1,0 +1,1989 @@
+so whataelse should we addto this 
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flappy Space</title>
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: #101b35;
+    color: white;
+    font-family: Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 10px;
+}
+
+h1 { color: #ffdc45; margin: 8px; text-align: center; }
+
+#score, #powers {
+    font-size: 18px;
+    margin: 8px;
+    font-weight: bold;
+    text-align: center;
+}
+
+#powers { min-height: 24px; color: #ffdc45; }
+
+#menu, .panel {
+    width: min(420px, 95vw);
+    text-align: center;
+    background: #1c2b4b;
+    border: 3px solid #ffdc45;
+    border-radius: 15px;
+    padding: 15px;
+}
+
+#menu h2, .panel h2 { color: #ffdc45; }
+
+.levelButton, .shopButton {
+    display: block;
+    width: 100%;
+    margin: 9px 0;
+    padding: 13px;
+    border: 2px solid #647da8;
+    border-radius: 9px;
+    background: #294b83;
+    color: white;
+    font-weight: bold;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+.levelButton:disabled, .shopButton:disabled {
+    background: #303747;
+    color: #9299a8;
+    border-color: #454c5b;
+    cursor: not-allowed;
+}
+
+.levelButton:not(:disabled):hover,
+.shopButton:not(:disabled):hover {
+    background: #3766a8;
+}
+
+.actionButton {
+    margin: 7px;
+    padding: 12px 20px;
+    border: 0;
+    border-radius: 10px;
+    background: #ffdc45;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.secondaryButton {
+    background: #647da8;
+    color: white;
+}
+
+canvas {
+    border: 4px solid white;
+    border-radius: 12px;
+    max-width: 95vw;
+    max-height: 65vh;
+    touch-action: none;
+    display: none;
+}
+
+#gameButtons { display: none; text-align: center; }
+#instructions { text-align: center; }
+
+#coinBalance {
+    color: #ffdc45;
+    font-size: 19px;
+    font-weight: bold;
+    margin: 10px;
+}
+
+.shopItem {
+    background: #263d65;
+    border: 2px solid #536f9f;
+    border-radius: 10px;
+    padding: 10px;
+    margin: 9px 0;
+}
+
+.shopItem strong { color: #ffdc45; }
+.shopItem p { margin: 5px; }
+
+#shopScreen, #leaderboardScreen { display: none; }
+
+#leaderboardList {
+    text-align: left;
+    padding-left: 25px;
+    line-height: 2;
+}
+
+.smallText {
+    font-size: 12px;
+    color: #b9c8e5;
+}
+</style>
+</head>
+
+<body>
+
+<h1>🚀 FLAPPY SPACE 🚀</h1>
+
+<div id="menu">
+    <h2>🌌 CHOOSE YOUR MAP</h2>
+    <p>Earn points to unlock new maps!</p>
+    <div id="levelButtons"></div>
+
+    <div id="coinBalance">🪙 Coins: 0</div>
+
+    <button class="actionButton" onclick="openShop()">🛍️ BIRD & TRAIL SHOP</button>
+    <button class="actionButton secondaryButton" onclick="openLeaderboard()">🏆 LEADERBOARD</button>
+</div>
+
+<div id="shopScreen" class="panel">
+    <h2>🛍️ BIRD & TRAIL SHOP</h2>
+    <div id="shopCoins" style="color:#ffdc45;font-weight:bold"></div>
+
+    <h3>🐦 Bird Skins</h3>
+    <div id="birdShop"></div>
+
+    <h3>✨ Bird Trails</h3>
+    <div id="trailShop"></div>
+
+    <button class="actionButton" onclick="showMenu()">BACK TO MAPS</button>
+</div>
+
+<div id="leaderboardScreen" class="panel">
+    <h2>🏆 TOP 10 SCORES</h2>
+    <ol id="leaderboardList"></ol>
+    <p class="smallText">Scores saved on this browser only.</p>
+    <button class="actionButton" onclick="showMenu()">BACK TO MAPS</button>
+</div>
+
+<div id="score">Score: 0</div>
+<div id="powers">No active power-ups</div>
+<canvas id="game" width="400" height="550"></canvas>
+
+<div id="gameButtons">
+    <button class="actionButton" onclick="restartGame()">RESTART GAME</button>
+    <button class="actionButton" onclick="showMenu()">MAP MENU</button>
+</div>
+
+<p id="instructions">SPACE / ↑ = FLY | HOLD LEFT CLICK = SHOOT</p>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let bird;
+let pipes = [];
+let asteroids = [];
+let lasers = [];
+let powerUps = [];
+let coins = [];
+let trailParticles = [];
+
+let score = 0;
+let best = Number(localStorage.getItem("spaceBirdBest")) || 0;
+
+let started = false;
+let gameOver = false;
+let frame = 0;
+let mouseDown = false;
+let lastShotFrame = -100;
+
+let invincibleTimer = 0;
+let slowTimer = 0;
+let twinBirdTimer = 0;
+let currentLevel = 0;
+
+let pipeSpawnDistance = 0;
+let asteroidSpawnDistance = 0;
+let powerUpTimer = 0;
+let coinTimer = 0;
+
+const POWER_DURATION = 300;
+const TWIN_DURATION = 300;
+
+const LEVEL_REQUIREMENTS = [0, 2500, 5000, 7500, 10000];
+
+const LEVEL_NAMES = [
+    "🌍 Space Station",
+    "🔴 Mars",
+    "🌙 Moon Base",
+    "🪐 Saturn",
+    "🌌 Deep Space"
+];
+
+const LEVEL_THEMES = [
+    { background:"#101b35", planet:"#294b83", pipe:"#20b64a" },
+    { background:"#351b25", planet:"#a64b36", pipe:"#c56b35" },
+    { background:"#17172d", planet:"#777b9e", pipe:"#6e9cbf" },
+    { background:"#201331", planet:"#b17acb", pipe:"#9b57c7" },
+    { background:"#080b20", planet:"#e0a7ff", pipe:"#e04e9b" }
+];
+
+// SAVE DATA
+
+function loadNumber(key, fallback) {
+    const value = Number(localStorage.getItem(key));
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+let coinsBalance = loadNumber("spaceBirdCoins", 0);
+
+const BIRDS = [
+    { id:"normal", name:"Original Bird", emoji:"🐦", price:0, color:"#ffdc45", wing:"#ff9d35" },
+    { id:"fire", name:"Fire Bird", emoji:"🔥", price:100, color:"#ff5722", wing:"#ffca28" },
+    { id:"alien", name:"Alien Bird", emoji:"👽", price:150, color:"#5cff75", wing:"#18b9a0" },
+    { id:"robot", name:"Robot Bird", emoji:"🤖", price:200, color:"#9ba8c7", wing:"#536b9b" },
+    { id:"golden", name:"Golden Bird", emoji:"✨", price:300, color:"#ffd700", wing:"#ff9f00" }
+];
+
+const TRAILS = [
+    { id:"none", name:"No Trail", emoji:"➖", price:0 },
+    { id:"rainbow", name:"Rainbow Trail", emoji:"🌈", price:75 },
+    { id:"fire", name:"Fire Trail", emoji:"🔥", price:100 },
+    { id:"lightning", name:"Lightning Trail", emoji:"⚡", price:150 },
+    { id:"galaxy", name:"Galaxy Trail", emoji:"🌌", price:200 }
+];
+
+function loadList(key, fallback) {
+    try {
+        const data = JSON.parse(localStorage.getItem(key));
+        return Array.isArray(data) ? data : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+let ownedBirds = loadList("spaceBirdOwnedBirds", ["normal"]);
+let ownedTrails = loadList("spaceBirdOwnedTrails", ["none"]);
+
+if (!ownedBirds.includes("normal")) ownedBirds.push("normal");
+if (!ownedTrails.includes("none")) ownedTrails.push("none");
+
+let selectedBird = localStorage.getItem("spaceBirdSelectedBird") || "normal";
+let selectedTrail = localStorage.getItem("spaceBirdSelectedTrail") || "none";
+
+if (!ownedBirds.includes(selectedBird)) selectedBird = "normal";
+if (!ownedTrails.includes(selectedTrail)) selectedTrail = "none";
+
+let levelBests = loadList("spaceBirdLevelBests", []);
+while (levelBests.length < 5) levelBests.push(0);
+
+let leaderboard = loadList("spaceBirdLeaderboard", []);
+
+// SAVE HELPERS
+
+function saveShopData() {
+    localStorage.setItem("spaceBirdCoins", coinsBalance);
+    localStorage.setItem("spaceBirdOwnedBirds", JSON.stringify(ownedBirds));
+    localStorage.setItem("spaceBirdOwnedTrails", JSON.stringify(ownedTrails));
+    localStorage.setItem("spaceBirdSelectedBird", selectedBird);
+    localStorage.setItem("spaceBirdSelectedTrail", selectedTrail);
+}
+
+function updateCoinDisplay() {
+    document.getElementById("coinBalance").textContent = "🪙 Coins: " + coinsBalance;
+    document.getElementById("shopCoins").textContent = "🪙 Your coins: " + coinsBalance;
+}
+
+function addCoins(amount) {
+    coinsBalance += amount;
+    saveShopData();
+    updateCoinDisplay();
+}
+
+// MAP MENU
+
+function isLevelUnlocked(level) {
+    if (level === 0) return true;
+    return levelBests[level - 1] >= LEVEL_REQUIREMENTS[level];
+}
+
+function updateLevelMenu() {
+    const container = document.getElementById("levelButtons");
+    container.innerHTML = "";
+
+    for (let i = 0; i < 5; i++) {
+        const unlocked = isLevelUnlocked(i);
+        const button = document.createElement("button");
+
+        button.className = "levelButton";
+        button.disabled = !unlocked;
+
+        button.textContent = unlocked
+            ? LEVEL_NAMES[i] + " — Best: " + levelBests[i]
+            : "🔒 " + LEVEL_NAMES[i] + " — Need " +
+              LEVEL_REQUIREMENTS[i] + " points on previous map";
+
+        button.addEventListener("click", function() {
+            if (isLevelUnlocked(i)) startLevel(i);
+        });
+
+        container.appendChild(button);
+    }
+
+    updateCoinDisplay();
+}
+
+function hideAllScreens() {
+    document.getElementById("menu").style.display = "none";
+    document.getElementById("shopScreen").style.display = "none";
+    document.getElementById("leaderboardScreen").style.display = "none";
+    document.getElementById("gameButtons").style.display = "none";
+    canvas.style.display = "none";
+    document.getElementById("score").style.display = "none";
+    document.getElementById("powers").style.display = "none";
+    document.getElementById("instructions").style.display = "none";
+}
+
+function showMenu() {
+    hideAllScreens();
+    document.getElementById("menu").style.display = "block";
+
+    mouseDown = false;
+    started = false;
+    updateLevelMenu();
+}
+
+function startLevel(level) {
+    currentLevel = level;
+    hideAllScreens();
+
+    document.getElementById("gameButtons").style.display = "block";
+    canvas.style.display = "block";
+    document.getElementById("score").style.display = "block";
+    document.getElementById("powers").style.display = "block";
+    document.getElementById("instructions").style.display = "block";
+
+    resetGame();
+}
+
+// SHOP
+
+function openShop() {
+    hideAllScreens();
+    document.getElementById("shopScreen").style.display = "block";
+    renderShop();
+}
+
+function renderShop() {
+    updateCoinDisplay();
+
+    const birdContainer = document.getElementById("birdShop");
+    const trailContainer = document.getElementById("trailShop");
+
+    birdContainer.innerHTML = "";
+    trailContainer.innerHTML = "";
+
+    BIRDS.forEach(item => {
+        const owned = ownedBirds.includes(item.id);
+        const selected = selectedBird === item.id;
+
+        const div = document.createElement("div");
+        div.className = "shopItem";
+
+        const button = document.createElement("button");
+        button.className = "shopButton";
+
+        if (selected) {
+            button.textContent = "EQUIPPED";
+            button.disabled = true;
+        } else if (owned) {
+            button.textContent = "EQUIP " + item.name.toUpperCase();
+        } else {
+            button.textContent = "BUY FOR 🪙 " + item.price;
+            button.disabled = coinsBalance < item.price;
+        }
+
+        div.innerHTML = "<strong>" + item.emoji + " " + item.name +
+            "</strong><p>" + (owned ? "Owned" : "Price: " + item.price + " coins") + "</p>";
+
+        button.onclick = function() {
+            if (!owned) {
+                if (coinsBalance < item.price) return;
+                coinsBalance -= item.price;
+                ownedBirds.push(item.id);
+            }
+
+            selectedBird = item.id;
+            saveShopData();
+            renderShop();
+        };
+
+        div.appendChild(button);
+        birdContainer.appendChild(div);
+    });
+
+    TRAILS.forEach(item => {
+        const owned = ownedTrails.includes(item.id);
+        const selected = selectedTrail === item.id;
+
+        const div = document.createElement("div");
+        div.className = "shopItem";
+
+        const button = document.createElement("button");
+        button.className = "shopButton";
+
+        if (selected) {
+            button.textContent = "EQUIPPED";
+            button.disabled = true;
+        } else if (owned) {
+            button.textContent = "EQUIP " + item.name.toUpperCase();
+        } else {
+            button.textContent = "BUY FOR 🪙 " + item.price;
+            button.disabled = coinsBalance < item.price;
+        }
+
+        div.innerHTML = "<strong>" + item.emoji + " " + item.name +
+            "</strong><p>" + (owned ? "Owned" : "Price: " + item.price + " coins") + "</p>";
+
+        button.onclick = function() {
+            if (!owned) {
+                if (coinsBalance < item.price) return;
+                coinsBalance -= item.price;
+                ownedTrails.push(item.id);
+            }
+
+            selectedTrail = item.id;
+            saveShopData();
+            renderShop();
+        };
+
+        div.appendChild(button);
+        trailContainer.appendChild(div);
+    });
+}
+
+// LEADERBOARD
+
+function openLeaderboard() {
+    hideAllScreens();
+    document.getElementById("leaderboardScreen").style.display = "block";
+    renderLeaderboard();
+}
+
+function renderLeaderboard() {
+    const list = document.getElementById("leaderboardList");
+    list.innerHTML = "";
+
+    if (leaderboard.length === 0) {
+        list.innerHTML = "<li>No scores yet. Play a game to get on the leaderboard!</li>";
+        return;
+    }
+
+    leaderboard.slice(0, 10).forEach((entry, index) => {
+        const li = document.createElement("li");
+        li.textContent = entry.name + " — " + entry.score + " points";
+        list.appendChild(li);
+    });
+}
+
+function saveLeaderboardScore() {
+    const entry = {
+        name: "Player",
+        score: score
+    };
+
+    leaderboard.push(entry);
+    leaderboard.sort((a, b) => b.score - a.score);
+    leaderboard = leaderboard.slice(0, 10);
+
+    localStorage.setItem("spaceBirdLeaderboard", JSON.stringify(leaderboard));
+}
+
+// RESET
+
+function resetGame() {
+    bird = { x:80, y:250, v:0, size:16 };
+
+    pipes = [];
+    asteroids = [];
+    lasers = [];
+    powerUps = [];
+    coins = [];
+    trailParticles = [];
+
+    score = 0;
+    frame = 0;
+    started = false;
+    gameOver = false;
+    mouseDown = false;
+    lastShotFrame = -100;
+
+    invincibleTimer = 0;
+    slowTimer = 0;
+    twinBirdTimer = 0;
+
+    pipeSpawnDistance = 0;
+    asteroidSpawnDistance = 0;
+    powerUpTimer = 0;
+    coinTimer = 0;
+
+    updateScore();
+    updatePowerDisplay();
+}
+
+function updateScore() {
+    document.getElementById("score").textContent =
+        "Map " + (currentLevel + 1) +
+        " | Score: " + score +
+        " | Best: " + levelBests[currentLevel] +
+        " | 🪙 " + coinsBalance;
+}
+
+function updatePowerDisplay() {
+    let active = [];
+
+    if (invincibleTimer > 0)
+        active.push("🛡️ Shield: " + Math.ceil(invincibleTimer / 60) + "s");
+
+    if (slowTimer > 0)
+        active.push("🐌 Slow: " + Math.ceil(slowTimer / 60) + "s");
+
+    if (twinBirdTimer > 0)
+        active.push("🐦 Twin Birds: " + Math.ceil(twinBirdTimer / 60) + "s");
+
+    document.getElementById("powers").textContent =
+        active.length ? active.join(" | ") : "No active power-ups";
+}
+
+// FLY AND SHOOT
+
+function flap() {
+    if (gameOver) restartGame();
+    started = true;
+    bird.v = -7;
+}
+
+function shootLaser() {
+    if (!started || gameOver) return;
+
+    lasers.push({
+        x: bird.x + 18,
+        y: bird.y,
+        speed: 10
+    });
+}
+
+document.addEventListener("keydown", function(e) {
+    if (e.code === "Space" || e.code === "ArrowUp") {
+        if (canvas.style.display === "none") return;
+        e.preventDefault();
+        if (!e.repeat) flap();
+    }
+});
+
+canvas.addEventListener("pointerdown", function(e) {
+    if (e.pointerType === "mouse" && e.button === 0) {
+        mouseDown = true;
+        if (!started && !gameOver) started = true;
+        shootLaser();
+    } else if (e.pointerType !== "mouse") {
+        flap();
+    }
+});
+
+window.addEventListener("pointerup", function() {
+    mouseDown = false;
+});
+
+window.addEventListener("blur", function() {
+    mouseDown = false;
+});
+
+// CREATE OBJECTS
+
+function createPipe() {
+    pipes.push({
+        x:400,
+        center:100 + Math.random() * 260,
+        baseGap:155,
+        phase:Math.random() * Math.PI * 2,
+        passed:false
+    });
+}
+
+function createAsteroid() {
+    asteroids.push({
+        x:430,
+        y:40 + Math.random() * 430,
+        r:13 + Math.random() * 10,
+        speed:2 + Math.random() * 1.5,
+        rotation:Math.random() * 6
+    });
+}
+
+function createPowerUp() {
+    const types = ["shield", "bonus", "slow", "twins"];
+    const type = types[Math.floor(Math.random() * types.length)];
+
+    powerUps.push({
+        x:430,
+        y:65 + Math.random() * 400,
+        type:type,
+        radius:17,
+        rotation:0
+    });
+}
+
+function createCoin() {
+    coins.push({
+        x:430,
+        y:60 + Math.random() * 410,
+        radius:11,
+        rotation:0
+    });
+}
+
+function getPipeGap(p) {
+    if (twinBirdTimer > 0) return 430;
+    return p.baseGap + Math.sin(p.phase) * 35;
+}
+
+// DRAW BIRD
+
+function drawBird() {
+    const birdType = BIRDS.find(b => b.id === selectedBird) || BIRDS[0];
+
+    let birdColor = birdType.color;
+    let wingColor = birdType.wing;
+
+    if (selectedBird === "normal") {
+        let hue = (Date.now() / 4) % 360;
+        birdColor = `hsl(${hue}, 100%, 55%)`;
+        wingColor = `hsl(${(hue + 35) % 360}, 100%, 40%)`;
+    }
+
+    ctx.save();
+
+    const warningTimers = [
+        invincibleTimer,
+        slowTimer,
+        twinBirdTimer
+    ].filter(timer => timer > 0 && timer <= 180);
+
+    const warningTimer = warningTimers.length
+        ? Math.min(...warningTimers)
+        : 0;
+
+    let flashSpeed = 0;
+
+    if (warningTimer > 0) {
+        if (warningTimer <= 60) flashSpeed = 4;
+        else if (warningTimer <= 120) flashSpeed = 10;
+        else flashSpeed = 18;
+    }
+
+    if (flashSpeed > 0) {
+        ctx.globalAlpha = frame % flashSpeed < flashSpeed / 2 ? 0.2 : 1;
+    }
+
+    if (invincibleTimer > 0) {
+        ctx.shadowBlur = 25;
+        ctx.shadowColor = "#00eaff";
+        ctx.strokeStyle = "#00eaff";
+        ctx.lineWidth = 4;
+
+        ctx.beginPath();
+        ctx.arc(bird.x, bird.y, 27, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+    }
+
+    ctx.fillStyle = birdColor;
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.arc(bird.x, bird.y, bird.size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = wingColor;
+    ctx.beginPath();
+    ctx.ellipse(bird.x - 5, bird.y + 5, 9, 5, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Robot bird gets a square eye; others get a round eye.
+    ctx.fillStyle = "white";
+    ctx.beginPath();
+
+    if (selectedBird === "robot") {
+        ctx.fillRect(bird.x + 2, bird.y - 12, 12, 12);
+    } else {
+        ctx.arc(bird.x + 7, bird.y - 6, 6, 0, Math.PI * 2);
+    }
+
+    ctx.fill();
+
+    ctx.fillStyle = "black";
+    ctx.beginPath();
+    ctx.arc(bird.x + 9, bird.y - 6, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = selectedBird === "fire" ? "#ffdc45" : "orange";
+    ctx.beginPath();
+    ctx.moveTo(bird.x + 14, bird.y);
+    ctx.lineTo(bird.x + 28, bird.y + 5);
+    ctx.lineTo(bird.x + 14, bird.y + 9);
+    ctx.fill();
+
+    if (selectedBird === "golden") {
+        ctx.fillStyle = "#fff2a3";
+        ctx.font = "14px Arial";
+        ctx.fillText("✦", bird.x - 5, bird.y - 19);
+    }
+
+    ctx.restore();
+}
+
+// TRAILS
+
+function createTrailParticle() {
+    if (selectedTrail === "none") return;
+
+    trailParticles.push({
+        x: bird.x - 13,
+        y: bird.y + 3,
+        life: 22,
+        maxLife: 22,
+        type: selectedTrail,
+        size: 4 + Math.random() * 4
+    });
+}
+
+function drawTrails() {
+    trailParticles.forEach(p => {
+        let color = "white";
+
+        if (p.type === "rainbow") {
+            color = `hsl(${(frame * 8 + p.x) % 360},100%,60%)`;
+        }
+        if (p.type === "fire") color = Math.random() > 0.5 ? "#ff4b16" : "#ffd000";
+        if (p.type === "lightning") color = "#4deaff";
+        if (p.type === "galaxy") color = Math.random() > 0.5 ? "#b35cff" : "#49cfff";
+
+        ctx.save();
+        ctx.globalAlpha = p.life / p.maxLife;
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = color;
+        ctx.fillStyle = color;
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * p.life / p.maxLife, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    });
+}
+
+// HELPER BIRDS
+
+function drawHelperBird(x, y, facingDown) {
+    let hue = (Date.now() / 4 + 120) % 360;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    if (facingDown) ctx.rotate(Math.PI);
+
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = "#c060ff";
+    ctx.fillStyle = `hsl(${hue}, 100%, 60%)`;
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#ff9de8";
+
+    ctx.beginPath();
+    ctx.ellipse(-4, 4, 7, 4, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "white";
+    ctx.beginPath();
+    ctx.arc(5, -4, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "black";
+    ctx.beginPath();
+    ctx.arc(6, -4, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "orange";
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(19, 4);
+    ctx.lineTo(10, 7);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+// DRAW PIPES
+
+function drawPipe(p) {
+    let gap = getPipeGap(p);
+    let top = p.center - gap / 2;
+    let bottom = p.center + gap / 2;
+    const theme = LEVEL_THEMES[currentLevel];
+
+    ctx.fillStyle = theme.pipe;
+    ctx.strokeStyle = "#12642a";
+    ctx.lineWidth = 3;
+
+    if (top > 0) {
+        ctx.fillRect(p.x, 0, 65, top);
+        ctx.strokeRect(p.x, 0, 65, top);
+        ctx.fillRect(p.x - 5, top - 20, 75, 20);
+        ctx.strokeRect(p.x - 5, top - 20, 75, 20);
+    }
+
+    if (bottom < 550) {
+        ctx.fillRect(p.x, bottom, 65, 550 - bottom);
+        ctx.strokeRect(p.x, bottom, 65, 550 - bottom);
+        ctx.fillRect(p.x - 5, bottom, 75, 20);
+        ctx.strokeRect(p.x - 5, bottom, 75, 20);
+    }
+
+    if (twinBirdTimer > 0) {
+        drawHelperBird(p.x + 32, Math.max(18, top + 8), false);
+        drawHelperBird(p.x + 32, Math.min(520, bottom - 8), true);
+    }
+}
+
+// DRAW ASTEROIDS
+
+function drawAsteroid(a) {
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.rotate(a.rotation);
+
+    ctx.fillStyle = "#8b8587";
+    ctx.strokeStyle = "#e0a16d";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+
+    for (let i = 0; i < 9; i++) {
+        let angle = i * Math.PI * 2 / 9;
+        let radius = a.r * (0.75 + 0.25 * Math.sin(i * 4));
+        let x = Math.cos(angle) * radius;
+        let y = Math.sin(angle) * radius;
+
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+    }
+
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#625d61";
+    ctx.beginPath();
+    ctx.arc(-5, -3, 4, 0, Math.PI * 2);
+    ctx.arc(6, 5, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+// DRAW COINS
+
+function drawCoin(c) {
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    c.rotation += 0.08;
+
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = "#ffdc45";
+    ctx.fillStyle = "#ffdc45";
+    ctx.strokeStyle = "#fff4a3";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 10 * Math.max(0.25, Math.abs(Math.cos(c.rotation))), 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#9b6200";
+    ctx.font = "bold 13px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("$", 0, 1);
+
+    ctx.restore();
+}
+
+// DRAW POWER-UPS
+
+function drawPowerUp(p) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    p.rotation += 0.035;
+    ctx.rotate(Math.sin(p.rotation) * 0.15);
+
+    let color = "#ffffff";
+    let symbol = "?";
+
+    if (p.type === "shield") { color = "#00d9ff"; symbol = "🛡️"; }
+    if (p.type === "bonus") { color = "#ffd700"; symbol = "⭐"; }
+    if (p.type === "slow") { color = "#4d9cff"; symbol = "🐌"; }
+    if (p.type === "twins") { color = "#c060ff"; symbol = "🐦"; }
+
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = color;
+    ctx.fillStyle = color;
+
+    ctx.beginPath();
+    ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.font = "19px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(symbol, 0, 1);
+
+    ctx.restore();
+}
+
+// DRAW LASERS
+
+function drawLasers() {
+    lasers.forEach(function(laser) {
+        ctx.save();
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = "red";
+        ctx.strokeStyle = "#ff0000";
+        ctx.lineWidth = 5;
+        ctx.lineCap = "round";
+
+        ctx.beginPath();
+        ctx.moveTo(laser.x, laser.y);
+        ctx.lineTo(laser.x + 25, laser.y);
+        ctx.stroke();
+
+        ctx.restore();
+    });
+}
+
+// POWER-UPS
+
+function activatePowerUp(type) {
+    if (type === "shield") invincibleTimer = POWER_DURATION;
+
+    if (type === "bonus") {
+        score += 250;
+        updateScore();
+    }
+
+    if (type === "slow") slowTimer = POWER_DURATION;
+    if (type === "twins") twinBirdTimer = TWIN_DURATION;
+
+    updatePowerDisplay();
+}
+
+// GAME OVER
+
+function endGame() {
+    if (gameOver) return;
+
+    gameOver = true;
+    mouseDown = false;
+
+    if (score > best) {
+        best = score;
+        localStorage.setItem("spaceBirdBest", best);
+    }
+
+    if (score > levelBests[currentLevel]) {
+        levelBests[currentLevel] = score;
+
+        localStorage.setItem(
+            "spaceBirdLevelBests",
+            JSON.stringify(levelBests)
+        );
+    }
+
+    saveLeaderboardScore();
+    updateScore();
+    updateLevelMenu();
+}
+
+// MAIN UPDATE
+
+function update() {
+    if (!started || gameOver) return;
+
+    frame++;
+
+    if (invincibleTimer > 0) invincibleTimer--;
+    if (slowTimer > 0) slowTimer--;
+    if (twinBirdTimer > 0) twinBirdTimer--;
+
+    if (frame % 10 === 0) updatePowerDisplay();
+
+    let slowFactor = slowTimer > 0 ? 0.45 : 1;
+
+    let difficulty = Math.min(
+        score * 0.025 + currentLevel * 0.25,
+        2.5
+    );
+
+    if (mouseDown && frame - lastShotFrame >= 8) {
+        shootLaser();
+        lastShotFrame = frame;
+    }
+
+    // BIRD MOVEMENT
+
+    bird.v += 0.4;
+    bird.y += bird.v;
+
+    // TRAIL PARTICLES
+
+    if (frame % 2 === 0) createTrailParticle();
+
+    trailParticles.forEach(p => {
+        p.x -= 1.5;
+        p.life--;
+    });
+
+    trailParticles = trailParticles.filter(p => p.life > 0);
+
+    let pipeSpeed = (2.8 + difficulty) * slowFactor;
+    let asteroidSpeed = 2.5 * slowFactor;
+
+    pipeSpawnDistance += pipeSpeed;
+    asteroidSpawnDistance += asteroidSpeed;
+
+    if (pipeSpawnDistance >= 105 * (2.8 + difficulty)) {
+        createPipe();
+        pipeSpawnDistance = 0;
+    }
+
+    if (asteroidSpawnDistance >= 135 * 2.5) {
+        createAsteroid();
+        asteroidSpawnDistance = 0;
+    }
+
+    powerUpTimer++;
+
+    if (powerUpTimer >= 420) {
+        createPowerUp();
+        powerUpTimer = 0;
+    }
+
+    // SPAWN COINS
+
+    coinTimer++;
+
+    if (coinTimer >= 240) {
+        createCoin();
+        coinTimer = 0;
+    }
+
+    // MOVE PIPES
+
+    pipes.forEach(function(p) {
+        p.x -= pipeSpeed;
+        p.phase += 0.035 + difficulty * 0.002;
+
+        let gap = getPipeGap(p);
+        let top = p.center - gap / 2;
+        let bottom = p.center + gap / 2;
+
+        if (invincibleTimer <= 0 && twinBirdTimer <= 0) {
+            if (
+                bird.x + bird.size > p.x &&
+                bird.x - bird.size < p.x + 65
+            ) {
+                if (
+                    bird.y - bird.size < top ||
+                    bird.y + bird.size > bottom
+                ) {
+                    endGame();
+                }
+            }
+        }
+
+        if (!p.passed && p.x + 65 < bird.x) {
+            p.passed = true;
+            score += 50;
+            updateScore();
+        }
+    });
+
+    pipes = pipes.filter(p => p.x > -80);
+
+    // MOVE ASTEROIDS
+
+    asteroids.forEach(function(a) {
+        a.x -= (a.speed + difficulty) * slowFactor;
+        a.rotation += 0.04 * slowFactor;
+
+        if (invincibleTimer <= 0) {
+            let dx = bird.x - a.x;
+            let dy = bird.y - a.y;
+
+            if (Math.sqrt(dx * dx + dy * dy) < bird.size + a.r - 3) {
+                endGame();
+            }
+        }
+    });
+
+    // MOVE POWER-UPS
+
+    powerUps.forEach(function(p) {
+        p.x -= 2.8 * slowFactor;
+
+        let dx = bird.x - p.x;
+        let dy = bird.y - p.y;
+
+        if (Math.sqrt(dx * dx + dy * dy) < bird.size + p.radius) {
+            activatePowerUp(p.type);
+            p.collected = true;
+        }
+    });
+
+    powerUps = powerUps.filter(p => p.x > -50 && !p.collected);
+
+    // MOVE AND COLLECT COINS
+
+    coins.forEach(function(c) {
+        c.x -= 2.8 * slowFactor;
+
+        let dx = bird.x - c.x;
+        let dy = bird.y - c.y;
+
+        if (Math.sqrt(dx * dx + dy * dy) < bird.size + c.radius) {
+            addCoins(10);
+            c.collected = true;
+            updateScore();
+        }
+    });
+
+    coins = coins.filter(c => c.x > -40 && !c.collected);
+
+    // MOVE LASERS
+
+    lasers.forEach(laser => laser.x += laser.speed);
+
+    // LASER AND ASTEROID COLLISIONS
+
+    for (let i = lasers.length - 1; i >= 0; i--) {
+        let laser = lasers[i];
+        let hit = false;
+
+        for (let j = asteroids.length - 1; j >= 0; j--) {
+            let a = asteroids[j];
+
+            let dx = laser.x + 12 - a.x;
+            let dy = laser.y - a.y;
+
+            if (Math.sqrt(dx * dx + dy * dy) < a.r + 8) {
+                asteroids.splice(j, 1);
+                lasers.splice(i, 1);
+
+                score += 100;
+                updateScore();
+
+                hit = true;
+                break;
+            }
+        }
+
+        if (!hit && laser.x > canvas.width) {
+            lasers.splice(i, 1);
+        }
+    }
+
+    asteroids = asteroids.filter(a => a.x > -50);
+
+    // TOP AND GROUND COLLISION
+
+    if (invincibleTimer <= 0) {
+        if (bird.y - bird.size < 0 || bird.y + bird.size > 530) {
+            endGame();
+        }
+    } else {
+        bird.y = Math.max(
+            bird.size,
+            Math.min(530 - bird.size, bird.y)
+        );
+    }
+}
+
+// DRAW EVERYTHING
+
+function draw() {
+    const theme = LEVEL_THEMES[currentLevel];
+
+    ctx.fillStyle = theme.background;
+    ctx.fillRect(0, 0, 400, 550);
+
+    // STARS
+
+    ctx.fillStyle = "white";
+
+    for (let i = 0; i < 50; i++) {
+        let x = (i * 83 + frame * 0.25) % 400;
+        let y = (i * 47) % 530;
+        ctx.fillRect(x, y, 2, 2);
+    }
+
+    // PLANET
+
+    ctx.fillStyle = theme.planet;
+    ctx.beginPath();
+    ctx.arc(320, 100, 35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // LEVEL NAME
+
+    ctx.fillStyle = "white";
+    ctx.font = "bold 14px Arial";
+    ctx.textAlign = "left";
+    ctx.fillText(LEVEL_NAMES[currentLevel], 12, 25);
+
+    // OBJECTS
+
+    pipes.forEach(drawPipe);
+    asteroids.forEach(drawAsteroid);
+    powerUps.forEach(drawPowerUp);
+    coins.forEach(drawCoin);
+
+    drawTrails();
+    drawBird();
+    drawLasers();
+
+    // GROUND
+
+    ctx.fillStyle = "#343b50";
+    ctx.fillRect(0, 530, 400, 20);
+
+    // START SCREEN
+
+    if (!started && !gameOver) {
+        ctx.fillStyle = "white";
+        ctx.textAlign = "center";
+
+        ctx.font = "bold 24px Arial";
+        ctx.fillText("TAP TO START!", 200, 270);
+
+        ctx.font = "14px Arial";
+        ctx.fillText("Avoid pipes and asteroids!", 200, 300);
+        ctx.fillText("Collect glowing power-ups!", 200, 325);
+        ctx.fillText("Collect 🪙 coins to buy birds and trails!", 200, 350);
+    }
+
+    // GAME OVER SCREEN
+
+    if (gameOver) {
+        ctx.fillStyle = "rgba(0,0,0,0.75)";
+        ctx.fillRect(0, 0, 400, 550);
+
+        ctx.fillStyle = "white";
+        ctx.textAlign = "center";
+
+        ctx.font = "bold 34px Arial";
+        ctx.fillText("GAME OVER", 200, 210);
+
+        ctx.font = "22px Arial";
+        ctx.fillText("Score: " + score, 200, 255);
+
+        ctx.font = "16px Arial";
+        ctx.fillText("Map best: " + levelBests[currentLevel], 200, 290);
+        ctx.fillText("🪙 Coins: " + coinsBalance, 200, 320);
+
+        if (currentLevel < 4 && isLevelUnlocked(currentLevel + 1)) {
+            ctx.fillStyle = "#ffdc45";
+            ctx.fillText("🎉 NEXT MAP UNLOCKED!", 200, 360);
+        }
+
+        ctx.fillStyle = "white";
+        ctx.fillText("Restart or choose MAP MENU", 200, 405);
+    }
+}
+
+// RESTART
+
+function restartGame() {
+    resetGame();
+}
+
+
+// ======================================================
+// FLAPPY SPACE MEGA UPDATE
+// Boss battles, rare birds, daily rewards, missions,
+// mystery keys, exclusive chest rewards and chest animation
+// ======================================================
+
+const upgradeStyle = document.createElement("style");
+upgradeStyle.textContent = `
+#extraMenuButtons { margin-top:10px; }
+.extraPanel {
+    position:fixed; z-index:20; inset:0; margin:auto;
+    width:min(430px,94vw); max-height:85vh; overflow-y:auto;
+    height:max-content; padding:20px; text-align:center;
+    background:#17294b; border:3px solid #ffdc45;
+    border-radius:16px; box-shadow:0 0 35px #000;
+}
+.extraPanel h2 {color:#ffdc45}
+.extraPanel button {
+    padding:11px; margin:5px; border:0; border-radius:9px;
+    background:#ffdc45; color:#18233c; font-weight:bold;
+    cursor:pointer;
+}
+.extraPanel .rewardItem {
+    background:#263d65; border:1px solid #718bb9;
+    border-radius:10px; padding:10px; margin:8px 0;
+}
+#chestAnimation {
+    font-size:75px; margin:18px;
+    animation: chestGlow .8s infinite alternate;
+}
+@keyframes chestGlow {
+    from {transform:scale(1);filter:drop-shadow(0 0 5px gold)}
+    to {transform:scale(1.15);filter:drop-shadow(0 0 25px gold)}
+}
+#bossMessage {color:#ff7777;font-weight:bold}
+`;
+document.head.appendChild(upgradeStyle);
+
+// SAVE DATA
+
+let spaceKeys = loadNumber("spaceBirdKeys", 0);
+let bossDefeats = loadNumber("spaceBirdBossDefeats", 0);
+let asteroidMissionCount = loadNumber("spaceBirdAsteroidsDestroyed", 0);
+let coinMissionCount = loadNumber("spaceBirdCoinsCollected", 0);
+let missionClaims = loadList("spaceBirdMissionClaims", []);
+let chestBirds = loadList("spaceBirdChestBirds", []);
+let chestTrails = loadList("spaceBirdChestTrails", []);
+let lastDailyDate = localStorage.getItem("spaceBirdDailyDate") || "";
+let dailyStreak = loadNumber("spaceBirdDailyStreak", 0);
+
+function saveUpgradeData() {
+    localStorage.setItem("spaceBirdKeys", spaceKeys);
+    localStorage.setItem("spaceBirdBossDefeats", bossDefeats);
+    localStorage.setItem("spaceBirdAsteroidsDestroyed", asteroidMissionCount);
+    localStorage.setItem("spaceBirdCoinsCollected", coinMissionCount);
+    localStorage.setItem("spaceBirdMissionClaims", JSON.stringify(missionClaims));
+    localStorage.setItem("spaceBirdChestBirds", JSON.stringify(chestBirds));
+    localStorage.setItem("spaceBirdChestTrails", JSON.stringify(chestTrails));
+    localStorage.setItem("spaceBirdDailyDate", lastDailyDate);
+    localStorage.setItem("spaceBirdDailyStreak", dailyStreak);
+}
+
+// RARE BIRDS: CHALLENGE UNLOCKS
+
+const RARE_BIRDS = [
+    {id:"phoenix",name:"Legendary Phoenix",emoji:"🔥",color:"#ff5b16",wing:"#ffe45c",rarity:"LEGENDARY"},
+    {id:"diamond",name:"Diamond Bird",emoji:"💎",color:"#65f4ff",wing:"#ffffff",rarity:"EPIC"},
+    {id:"shadow",name:"Shadow Bird",emoji:"🌑",color:"#43385f",wing:"#bd75ff",rarity:"SECRET"}
+];
+
+function unlockRareBird(id) {
+    const bird = RARE_BIRDS.find(b => b.id === id);
+    if (!bird || ownedBirds.includes(id)) return;
+    BIRDS.push({...bird,price:0});
+    ownedBirds.push(id);
+    saveShopData();
+    saveUpgradeData();
+    alert("🎉 Challenge complete! You unlocked " + bird.name + "!");
+}
+
+// Add challenge birds to the bird collection, but keep them out
+// of the normal coin shop.
+const originalRenderShop = renderShop;
+renderShop = function() {
+    const originalBirds = BIRDS.slice();
+    BIRDS.splice(0, BIRDS.length, ...originalBirds.filter(b => !b.rarity));
+    originalRenderShop();
+    BIRDS.splice(0, BIRDS.length, ...originalBirds);
+};
+
+// CHEST-ONLY REWARDS
+// These items are never added to the normal shop.
+
+const CHEST_BIRDS = [
+    {id:"cosmic",name:"Cosmic Dragon Bird",emoji:"🐉",color:"#bd5cff",wing:"#48eaff",rarity:"MYTHIC"},
+    {id:"starbird",name:"Star Guardian",emoji:"🌟",color:"#fff1a6",wing:"#ffb5ef",rarity:"MYTHIC"},
+    {id:"voidbird",name:"Void Phantom",emoji:"👾",color:"#29204c",wing:"#d15cff",rarity:"SECRET"}
+];
+
+const CHEST_TRAILS = [
+    {id:"stardust",name:"Stardust Trail",emoji:"🌠"},
+    {id:"blackhole",name:"Black Hole Trail",emoji:"🌀"},
+    {id:"crystal",name:"Crystal Burst Trail",emoji:"💠"}
+];
+
+// Add chest birds to drawing collection, not the shop.
+CHEST_BIRDS.forEach(b => {
+    if (!BIRDS.some(existing => existing.id === b.id)) {
+        BIRDS.push({...b,price:0,crateOnly:true});
+    }
+});
+
+// DAILY REWARDS
+
+function localDateString(date = new Date()) {
+    return date.getFullYear() + "-" +
+        String(date.getMonth()+1).padStart(2,"0") + "-" +
+        String(date.getDate()).padStart(2,"0");
+}
+
+function dateDifference(a,b) {
+    return Math.round((new Date(b+"T12:00:00") - new Date(a+"T12:00:00")) / 86400000);
+}
+
+function claimDailyReward() {
+    const today = localDateString();
+
+    if (lastDailyDate === today) {
+        alert("You've already claimed today's reward. Come back tomorrow!");
+        return;
+    }
+
+    if (lastDailyDate && dateDifference(lastDailyDate,today) === 1) {
+        dailyStreak++;
+    } else {
+        dailyStreak = 1;
+    }
+
+    const reward = 50 + Math.min(dailyStreak-1,6)*25;
+    lastDailyDate = today;
+    addCoins(reward);
+    saveUpgradeData();
+
+    alert("🎁 Daily reward claimed!\n\n+" + reward +
+        " coins\n🔥 Daily streak: " + dailyStreak + " days!");
+}
+
+function showDailyReward() {
+    const today = localDateString();
+    if (lastDailyDate === today) {
+        alert("Today's daily reward has already been claimed.\n\nYour streak: " + dailyStreak + " days.");
+    } else {
+        claimDailyReward();
+    }
+}
+
+// MISSIONS AND ACHIEVEMENTS
+
+const MISSIONS = [
+    {id:"asteroids",name:"Asteroid Hunter",description:"Destroy 10 asteroids",goal:10,reward:150},
+    {id:"coins",name:"Coin Collector",description:"Collect 50 coins",goal:50,reward:200},
+    {id:"score",name:"Space Survivor",description:"Reach 500 points in one game without dying",goal:500,reward:250},
+    {id:"boss",name:"Alien Slayer",description:"Defeat one alien boss",goal:1,reward:300}
+];
+
+function missionProgress(m) {
+    if (m.id === "asteroids") return asteroidMissionCount;
+    if (m.id === "coins") return coinMissionCount;
+    if (m.id === "score") return score >= 500 && !gameOver ? 500 : 0;
+    if (m.id === "boss") return bossDefeats;
+    return 0;
+}
+
+function claimMission(id) {
+    const m = MISSIONS.find(x => x.id === id);
+    if (!m || missionClaims.includes(id)) return;
+    if (missionProgress(m) < m.goal) {
+        alert("Keep going! This mission isn't complete yet.");
+        return;
+    }
+
+    missionClaims.push(id);
+    addCoins(m.reward);
+
+    if (id === "asteroids") unlockRareBird("phoenix");
+    if (id === "coins") unlockRareBird("diamond");
+    if (id === "score") unlockRareBird("shadow");
+
+    saveUpgradeData();
+    openMissions();
+}
+
+function openMissions() {
+    closeUpgradePanel();
+
+    const panel = makeUpgradePanel("🎯 MISSIONS & ACHIEVEMENTS");
+    MISSIONS.forEach(m => {
+        const progress = Math.min(missionProgress(m),m.goal);
+        const claimed = missionClaims.includes(m.id);
+        const item = document.createElement("div");
+        item.className = "rewardItem";
+        item.innerHTML = "<strong>" + m.name + "</strong><p>" +
+            m.description + "</p><p>Progress: " + progress + "/" +
+            m.goal + "</p><p>Reward: 🪙 " + m.reward + "</p>";
+
+        const button = document.createElement("button");
+        button.textContent = claimed ? "COMPLETED" :
+            progress >= m.goal ? "CLAIM REWARD" : "IN PROGRESS";
+        button.disabled = claimed || progress < m.goal;
+        button.onclick = () => claimMission(m.id);
+        item.appendChild(button);
+        panel.appendChild(item);
+    });
+    addPanelClose(panel);
+}
+
+// SIMPLE PANEL HELPERS
+
+function closeUpgradePanel() {
+    document.querySelectorAll(".extraPanel").forEach(p => p.remove());
+}
+
+function makeUpgradePanel(title) {
+    closeUpgradePanel();
+    const panel = document.createElement("div");
+    panel.className = "extraPanel";
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    panel.appendChild(heading);
+    document.body.appendChild(panel);
+    return panel;
+}
+
+function addPanelClose(panel) {
+    const button = document.createElement("button");
+    button.textContent = "CLOSE";
+    button.onclick = () => panel.remove();
+    panel.appendChild(button);
+}
+
+// MYSTERY KEYS AND CRATES
+
+let keys = [];
+let chestOpening = false;
+
+function createKey() {
+    keys.push({
+        x:430,
+        y:60+Math.random()*410,
+        radius:13,
+        rotation:0
+    });
+}
+
+function drawKeys() {
+    keys.forEach(k => {
+        ctx.save();
+        ctx.translate(k.x,k.y);
+        k.rotation += .06;
+        ctx.rotate(k.rotation);
+        ctx.font = "25px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = "#ffe45c";
+        ctx.fillText("🗝️",0,0);
+        ctx.restore();
+    });
+}
+
+function openCrates() {
+    const panel = makeUpgradePanel("🎁 MYSTERY SPACE CRATES");
+
+    const balance = document.createElement("p");
+    balance.textContent = "🗝️ Keys: " + spaceKeys;
+    panel.appendChild(balance);
+
+    const info = document.createElement("p");
+    info.textContent = "Find keys while playing. Each key opens one mystery crate containing coins, special birds or exclusive trails.";
+    panel.appendChild(info);
+
+    const button = document.createElement("button");
+    button.textContent = "🔓 OPEN A MYSTERY CRATE";
+    button.disabled = spaceKeys < 1 || chestOpening;
+    button.onclick = () => openOneCrate(panel);
+    panel.appendChild(button);
+
+    const collection = document.createElement("div");
+    collection.className = "rewardItem";
+    collection.innerHTML = "<strong>YOUR CHEST COLLECTION</strong><p>Exclusive birds: " +
+        chestBirds.length + "/" + CHEST_BIRDS.length +
+        "</p><p>Exclusive trails: " + chestTrails.length + "/" +
+        CHEST_TRAILS.length + "</p>";
+    panel.appendChild(collection);
+
+    addPanelClose(panel);
+}
+
+function openOneCrate(panel) {
+    if (spaceKeys < 1 || chestOpening) return;
+
+    chestOpening = true;
+    spaceKeys--;
+    saveUpgradeData();
+
+    panel.innerHTML = `
+        <h2>🎁 OPENING MYSTERY CRATE</h2>
+        <div id="chestAnimation">📦</div>
+        <p id="chestMessage">Unlocking your mystery reward...</p>
+    `;
+
+    const animation = document.getElementById("chestAnimation");
+    const message = document.getElementById("chestMessage");
+
+    let step = 0;
+    const sequence = ["📦","🎁","💥","✨"];
+
+    const timer = setInterval(() => {
+        animation.textContent = sequence[step % sequence.length];
+        step++;
+        if (step >= 8) {
+            clearInterval(timer);
+            revealCrateReward(panel);
+        }
+    },250);
+}
+
+function revealCrateReward(panel) {
+    const possibleBirds = CHEST_BIRDS.filter(b => !chestBirds.includes(b.id));
+    const possibleTrails = CHEST_TRAILS.filter(t => !chestTrails.includes(t.id));
+
+    let reward;
+
+    // Give exclusive collection items priority so players can collect them.
+    if (possibleBirds.length && Math.random() < .35) {
+        const item = possibleBirds[Math.floor(Math.random()*possibleBirds.length)];
+        chestBirds.push(item.id);
+        ownedBirds.push(item.id);
+        selectedBird = item.id;
+        reward = {emoji:item.emoji,name:item.name,rarity:item.rarity};
+    } else if (possibleTrails.length && Math.random() < .55) {
+        const item = possibleTrails[Math.floor(Math.random()*possibleTrails.length)];
+        chestTrails.push(item.id);
+        ownedTrails.push(item.id);
+        selectedTrail = item.id;
+        reward = {emoji:item.emoji,name:item.name,rarity:"CHEST EXCLUSIVE"};
+    } else {
+        const amount = 100 + Math.floor(Math.random()*201);
+        addCoins(amount);
+        reward = {emoji:"🪙",name:amount+" bonus coins",rarity:"COIN REWARD"};
+    }
+
+    saveShopData();
+    saveUpgradeData();
+    chestOpening = false;
+
+    panel.innerHTML = `
+        <h2>🎉 YOU FOUND SOMETHING!</h2>
+        <div id="chestAnimation">✨</div>
+        <h2>${reward.emoji} ${reward.name}</h2>
+        <p style="color:#ffdc45;font-weight:bold">${reward.rarity}</p>
+        <p>Your reward has been saved to your collection!</p>
+    `;
+
+    const button = document.createElement("button");
+    button.textContent = "AWESOME!";
+    button.onclick = openCrates;
+    panel.appendChild(button);
+}
+
+// ADD NEW TRAIL EFFECTS
+
+const oldCreateTrailParticle = createTrailParticle;
+createTrailParticle = function() {
+    if (selectedTrail === "stardust" ||
+        selectedTrail === "blackhole" ||
+        selectedTrail === "crystal") {
+        trailParticles.push({
+            x:bird.x-13,y:bird.y+3,life:22,maxLife:22,
+            type:selectedTrail,size:5+Math.random()*5
+        });
+        return;
+    }
+    oldCreateTrailParticle();
+};
+
+const oldDrawTrails = drawTrails;
+drawTrails = function() {
+    trailParticles.forEach(p => {
+        if (!["stardust","blackhole","crystal"].includes(p.type)) return;
+        const colors = {
+            stardust:"#fff3a1",
+            blackhole:"#bd75ff",
+            crystal:"#5cffff"
+        };
+        ctx.save();
+        ctx.globalAlpha = p.life/p.maxLife;
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = colors[p.type];
+        ctx.fillStyle = colors[p.type];
+        ctx.beginPath();
+        ctx.arc(p.x,p.y,p.size*p.life/p.maxLife,0,Math.PI*2);
+        ctx.fill();
+        ctx.restore();
+    });
+    oldDrawTrails();
+};
+
+// BOSS BATTLES — EVERY 2,000 POINTS
+
+let nextBossScore = 2000;
+let alienBoss = null;
+let bossShots = [];
+let bossMessageTimer = 0;
+
+function createAlienBoss() {
+    alienBoss = {
+        x:315,y:170,hp:16,maxHp:16,
+        direction:1,attackTimer:0,flash:0
+    };
+    bossShots = [];
+    bossMessageTimer = 180;
+}
+
+function drawAlienBoss() {
+    if (!alienBoss) return;
+
+    const b = alienBoss;
+    ctx.save();
+    ctx.translate(b.x,b.y);
+
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = "#ff36e8";
+    ctx.fillStyle = b.flash > 0 ? "white" : "#8736c7";
+    ctx.strokeStyle = "#ff8cf5";
+    ctx.lineWidth = 3;
+
+    ctx.beginPath();
+    ctx.ellipse(0,0,48,25,0,0,Math.PI*2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#55f5ff";
+    ctx.beginPath();
+    ctx.ellipse(0,-8,19,13,0,Math.PI,Math.PI*2);
+    ctx.fill();
+
+    ctx.fillStyle = "#ff4cde";
+    ctx.beginPath();
+    ctx.arc(-20,5,6,0,Math.PI*2);
+    ctx.arc(20,5,6,0,Math.PI*2);
+    ctx.fill();
+
+    ctx.restore();
+
+    ctx.fillStyle = "#333";
+    ctx.fillRect(235,65,130,12);
+    ctx.fillStyle = "#ff315f";
+    ctx.fillRect(235,65,130*(b.hp/b.maxHp),12);
+    ctx.strokeStyle = "white";
+    ctx.strokeRect(235,65,130,12);
+
+    ctx.fillStyle = "white";
+    ctx.font = "bold 12px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("ALIEN BOSS",300,57);
+
+    bossShots.forEach(s => {
+        ctx.fillStyle = "#ff35db";
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = "#ff35db";
+        ctx.beginPath();
+        ctx.arc(s.x,s.y,8,0,Math.PI*2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+    });
+}
+
+const originalUpdate = update;
+update = function() {
+    const oldAsteroidCount = asteroids.length;
+    const oldScore = score;
+
+    originalUpdate();
+
+    // Count asteroid destruction from laser score awards.
+    const scoreGain = score-oldScore;
+    if (scoreGain >= 100 && asteroids.length < oldAsteroidCount) {
+        asteroidMissionCount += Math.max(1,oldAsteroidCount-asteroids.length);
+        saveUpgradeData();
+    }
+
+    if (!started || gameOver) return;
+
+    // Spawn the next boss once the player reaches the score target.
+    if (!alienBoss && score >= nextBossScore) {
+        createAlienBoss();
+        nextBossScore += 2000;
+    }
+
+    if (bossMessageTimer > 0) bossMessageTimer--;
+
+    if (alienBoss) {
+        const b = alienBoss;
+        b.y += b.direction*1.4;
+        if (b.y < 90 || b.y > 260) b.direction *= -1;
+        if (b.flash > 0) b.flash--;
+
+        b.attackTimer++;
+        if (b.attackTimer >= 85) {
+            bossShots.push({x:b.x-35,y:b.y,speed:3.5});
+            bossShots.push({x:b.x-35,y:b.y+20,speed:3.5});
+            b.attackTimer = 0;
+        }
+
+        // Your lasers damage the boss.
+        for (let i=lasers.length-1;i>=0;i--) {
+            const l=lasers[i];
+            if (Math.abs(l.x-b.x)<48 && Math.abs(l.y-b.y)<30) {
+                lasers.splice(i,1);
+                b.hp--;
+                b.flash=5;
+                if (b.hp<=0) {
+                    alienBoss=null;
+                    bossShots=[];
+                    bossDefeats++;
+                    addCoins(250);
+                    spaceKeys++;
+                    saveUpgradeData();
+                    alert("👾 BOSS DEFEATED!\n\n+250 coins and +1 mystery key!");
+                }
+                break;
+            }
+        }
+
+        bossShots.forEach(s => {
+            s.x -= s.speed;
+            if (invincibleTimer<=0 &&
+                Math.hypot(s.x-bird.x,s.y-bird.y)<bird.size+8) {
+                endGame();
+            }
+        });
+        bossShots=bossShots.filter(s=>s.x>-20);
+    }
+
+    // Move and collect mystery keys.
+    keys.forEach(k => {
+        k.x -= 2.8*(slowTimer>0?.45:1);
+        if (Math.hypot(k.x-bird.x,k.y-bird.y)<bird.size+k.radius) {
+            k.collected=true;
+            spaceKeys++;
+            saveUpgradeData();
+        }
+    });
+    keys=keys.filter(k=>k.x>-30&&!k.collected);
+
+    // Display mission score progress when the game reaches 500.
+    if (score>=500 && !gameOver) {
+        localStorage.setItem("spaceBirdSurvivorReady","yes");
+    }
+};
+
+// Draw extra objects on top of the original game.
+const originalDraw = draw;
+draw = function() {
+    originalDraw();
+
+    drawKeys();
+    drawAlienBoss();
+
+    if (alienBoss) {
+        ctx.fillStyle = "#ffdc45";
+        ctx.font = "bold 15px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("⚠ ALIEN BOSS! SHOOT IT! ⚠",200,48);
+    }
+};
+
+// Give keys a chance to appear during games.
+const originalCreateCoin = createCoin;
+createCoin = function() {
+    originalCreateCoin();
+    if (Math.random()<0.18) createKey();
+};
+
+// Track coins collected in the coin mission.
+const originalAddCoins = addCoins;
+addCoins = function(amount) {
+    originalAddCoins(amount);
+    if (amount===10) {
+        coinMissionCount++;
+        saveUpgradeData();
+    }
+};
+
+// Reset boss state for each new run.
+const originalResetGame = resetGame;
+resetGame = function() {
+    originalResetGame();
+    keys=[];
+    alienBoss=null;
+    bossShots=[];
+    nextBossScore=2000;
+    bossMessageTimer=0;
+};
+
+// Keep the boss alive across a restart only as a fresh battle.
+// The score still needs to reach 2,000 again in the new run.
+
+// ADD EXTRA MENU BUTTONS
+
+const extraButtons = document.createElement("div");
+extraButtons.id = "extraMenuButtons";
+extraButtons.innerHTML = `
+    <button class="actionButton" onclick="showDailyReward()">🎁 DAILY REWARD</button>
+    <button class="actionButton" onclick="openMissions()">🎯 MISSIONS</button>
+    <button class="actionButton" onclick="openCrates()">🗝️ MYSTERY CRATES</button>
+`;
+document.getElementById("menu").appendChild(extraButtons);
+
+// Show key balance in the main menu.
+const oldUpdateLevelMenu = updateLevelMenu;
+updateLevelMenu = function() {
+    oldUpdateLevelMenu();
+    const balance=document.getElementById("upgradeKeyBalance");
+    if (balance) balance.textContent="🗝️ Mystery keys: "+spaceKeys;
+    else {
+        const p=document.createElement("p");
+        p.id="upgradeKeyBalance";
+        p.style.color="#ffdc45";
+        p.style.fontWeight="bold";
+        p.textContent="🗝️ Mystery keys: "+spaceKeys;
+        extraButtons.appendChild(p);
+    }
+};
+
+// Make sure the new bird/trail data is saved when the game loads.
+saveUpgradeData();
+
+// GAME LOOP
+
+function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+// START
+
+resetGame();
+updateLevelMenu();
+loop();
+showMenu();
+</script>
+
+</body>
+</html>
